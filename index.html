@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nebula Player · 桌面音乐播放器</title>
+<style>
+  :root {
+    --bg-1: #0f1020;
+    --bg-2: #171a2e;
+    --panel: rgba(255, 255, 255, 0.05);
+    --panel-border: rgba(255, 255, 255, 0.09);
+    --text: #e8eaf6;
+    --text-dim: #9aa0c0;
+    --accent: #7c6cff;
+    --accent-2: #4dd0e1;
+    --accent-glow: rgba(124, 108, 255, 0.45);
+    --radius: 18px;
+    --dur: .3s;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background:
+      radial-gradient(1200px 800px at 20% -10%, color-mix(in srgb, var(--accent) 26%, #232750) 0%, transparent 60%),
+      radial-gradient(1000px 700px at 90% 110%, #1b3a4a 0%, transparent 55%),
+      linear-gradient(160deg, var(--bg-1), var(--bg-2));
+    color: var(--text);
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+  }
+  body::before, body::after {
+    content: ""; position: fixed; border-radius: 50%; filter: blur(90px); opacity: .35; z-index: 0;
+    animation: float 16s ease-in-out infinite alternate;
+  }
+  body::before { width: 420px; height: 420px; background: var(--accent); top: -140px; left: -120px; }
+  body::after  { width: 360px; height: 360px; background: var(--accent-2); bottom: -120px; right: -100px; animation-delay: -8s; }
+  @keyframes float { from { transform: translateY(0) scale(1); } to { transform: translateY(50px) scale(1.15); } }
+
+  /* ============ 主窗口 ============ */
+  .app {
+    position: relative; z-index: 1;
+    width: min(1160px, 95vw);
+    height: min(720px, 93vh);
+    background: rgba(20, 22, 40, 0.74);
+    backdrop-filter: blur(26px);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius);
+    box-shadow: 0 30px 80px rgba(0,0,0,0.55);
+    display: grid;
+    grid-template-rows: 44px 1fr 118px;
+    overflow: hidden;
+    transition: all var(--dur);
+  }
+  .app.mini {
+    width: min(560px, 92vw); height: 96px;
+    grid-template-rows: 44px 52px;
+  }
+  .app.mini .main, .app.mini .controls-extend { display: none; }
+  .app.mini .controls { grid-template-columns: auto 1fr auto; padding: 0 16px; border-top: none; background: transparent; }
+  .app.mini .controls .ctrl-left { display: none; }
+  .app.mini .progress-wrap { grid-column: 1 / -1; margin: 0 4px; }
+
+  /* ============ 标题栏 ============ */
+  .titlebar {
+    display: flex; align-items: center;
+    padding: 0 14px;
+    background: rgba(255,255,255,0.04);
+    border-bottom: 1px solid var(--panel-border);
+    user-select: none;
+    -webkit-app-region: drag;
+  }
+  .titlebar button, .titlebar .traffic { -webkit-app-region: no-drag; }
+  .traffic { display: flex; gap: 8px; }
+  .traffic span { width: 12px; height: 12px; border-radius: 50%; cursor: pointer; transition: transform .15s, filter .15s; }
+  .traffic span:hover { transform: scale(1.2); filter: brightness(1.25); }
+  .traffic .r { background: #ff5f57; } .traffic .y { background: #febc2e; } .traffic .g { background: #28c840; }
+  .titlebar .title { flex: 1; text-align: center; font-size: 13px; color: var(--text-dim); letter-spacing: 1.5px; }
+  .titlebar .win-actions { display: flex; gap: 6px; }
+  .tbtn {
+    width: 30px; height: 26px; border: none; border-radius: 8px;
+    background: transparent; color: var(--text-dim); cursor: pointer; font-size: 13px;
+    transition: all .15s;
+  }
+  .tbtn:hover { background: rgba(255,255,255,.1); color: var(--text); }
+
+  /* ============ 中部三栏 ============ */
+  .main {
+    display: grid;
+    grid-template-columns: 168px 1.25fr 1fr;
+    min-height: 0;
+  }
+
+  /* ---- 侧边栏 ---- */
+  .sidebar {
+    border-right: 1px solid var(--panel-border);
+    padding: 18px 12px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px; border-radius: 12px; cursor: pointer;
+    color: var(--text-dim); font-size: 13.5px; transition: all .18s;
+  }
+  .nav-item:hover { background: rgba(255,255,255,.06); color: var(--text); }
+  .nav-item.active {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, transparent), transparent);
+    color: var(--text); font-weight: 600;
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .nav-item .ic { font-size: 15px; width: 18px; text-align: center; }
+  .side-label { margin: 16px 12px 6px; font-size: 11px; letter-spacing: 2px; color: var(--text-dim); opacity: .7; }
+  .side-theme { display: flex; gap: 8px; padding: 6px 12px; }
+  .swatch {
+    width: 22px; height: 22px; border-radius: 50%; cursor: pointer;
+    border: 2px solid transparent; transition: all .18s;
+  }
+  .swatch:hover { transform: scale(1.15); }
+  .swatch.on { border-color: #fff; box-shadow: 0 0 10px var(--accent-glow); }
+  .side-foot { margin-top: auto; padding: 10px 12px; font-size: 11px; color: var(--text-dim); line-height: 1.8; }
+
+  /* ---- 正在播放 ---- */
+  .now-playing {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 22px; min-height: 0;
+  }
+  .cover {
+    width: clamp(150px, 26vh, 220px); height: clamp(150px, 26vh, 220px); border-radius: 22px;
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 55%, #1e2a4a 100%);
+    box-shadow: 0 18px 50px var(--accent-glow), inset 0 0 0 1px rgba(255,255,255,0.18);
+    display: flex; align-items: center; justify-content: center;
+    position: relative; overflow: hidden; flex: none;
+    transition: transform .5s cubic-bezier(.2,.8,.2,1);
+  }
+  .cover.playing { animation: breathe 5s ease-in-out infinite; }
+  @keyframes breathe { 0%,100%{transform:scale(1)} 50%{transform:scale(1.035)} }
+  .cover::before {
+    content: ""; position: absolute; inset: -40%;
+    background: conic-gradient(from 0deg, transparent 0 40%, rgba(255,255,255,.22) 50%, transparent 60% 100%);
+    animation: spin 9s linear infinite; opacity: .5;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .cover .vinyl {
+    width: 34%; height: 34%; aspect-ratio: 1; border-radius: 50%;
+    background: radial-gradient(circle, #0c0d18 28%, #1a1c30 30%, #0c0d18 34%, #23264a 36%, #0c0d18 60%);
+    border: 2px solid rgba(255,255,255,.15);
+    display: flex; align-items: center; justify-content: center;
+    position: relative; z-index: 1;
+  }
+  .cover.playing .vinyl { animation: spin 3.2s linear infinite; }
+  .cover .vinyl::after { content:"♪"; color: rgba(255,255,255,.75); font-size: 22px; }
+
+  .track-meta { text-align: center; }
+  .track-meta .name { font-size: 20px; font-weight: 600; }
+  .track-meta .artist { margin-top: 5px; font-size: 13px; color: var(--text-dim); }
+  .badges { margin-top: 9px; display: flex; gap: 8px; justify-content: center; }
+  .badge {
+    font-size: 11px; padding: 3px 10px; border-radius: 999px;
+    border: 1px solid var(--panel-border); color: var(--text-dim);
+    background: rgba(255,255,255,.04);
+  }
+  .meta-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .act-btn {
+    border: 1px solid var(--panel-border); background: rgba(255,255,255,.04);
+    color: var(--text-dim); border-radius: 10px; padding: 6px 14px;
+    font-size: 12.5px; cursor: pointer; transition: all .18s;
+  }
+  .act-btn:hover { color: var(--text); border-color: var(--accent); box-shadow: 0 0 12px var(--accent-glow); }
+  .act-btn.on { color: var(--accent-2); border-color: var(--accent-2); }
+
+  canvas.viz { width: 100%; max-width: 340px; height: 66px; opacity: .92; flex: none; }
+
+  /* ---- 歌词 / 队列 ---- */
+  .right-panel {
+    border-left: 1px solid var(--panel-border);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .rp-tabs { display: flex; gap: 4px; padding: 12px 14px 8px; }
+  .rp-tab {
+    border: none; background: transparent; color: var(--text-dim);
+    font-size: 13px; padding: 6px 14px; border-radius: 10px; cursor: pointer; transition: all .18s;
+  }
+  .rp-tab.active { background: rgba(255,255,255,.09); color: var(--text); font-weight: 600; }
+  .rp-body { flex: 1; overflow-y: auto; min-height: 0; position: relative; }
+  .rp-body::-webkit-scrollbar { width: 8px; }
+  .rp-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 8px; }
+
+  /* 歌词 */
+  .lyrics { padding: 30px 22px; text-align: center; }
+  .ly-line {
+    padding: 9px 6px; font-size: 14.5px; line-height: 1.6; color: var(--text-dim);
+    border-radius: 10px; transition: all .35s; cursor: default; opacity: .55;
+  }
+  .ly-line.active { color: var(--text); font-size: 17px; font-weight: 600; opacity: 1; text-shadow: 0 0 18px var(--accent-glow); transform: scale(1.02); }
+  .ly-empty { color: var(--text-dim); font-size: 13px; padding: 40px 20px; text-align: center; line-height: 2; }
+
+  /* 播放队列 */
+  .pl-toolbar { display: flex; gap: 8px; padding: 4px 14px 10px; }
+  .search {
+    flex: 1; display: flex; align-items: center; gap: 8px;
+    background: rgba(255,255,255,.05); border: 1px solid var(--panel-border);
+    border-radius: 10px; padding: 6px 12px;
+  }
+  .search input {
+    flex: 1; background: transparent; border: none; outline: none;
+    color: var(--text); font-size: 12.5px;
+  }
+  .search input::placeholder { color: var(--text-dim); }
+  .btn-ghost {
+    background: transparent; color: var(--text-dim);
+    border: 1px solid var(--panel-border); border-radius: 10px;
+    padding: 6px 12px; font-size: 12px; cursor: pointer; white-space: nowrap;
+    transition: all .2s;
+  }
+  .btn-ghost:hover { color: var(--text); border-color: var(--accent); box-shadow: 0 0 12px var(--accent-glow); }
+
+  .playlist { padding: 2px 10px 14px; }
+  .row {
+    display: grid; grid-template-columns: 26px 1fr auto auto auto;
+    align-items: center; gap: 10px;
+    padding: 9px 12px; border-radius: 12px; cursor: pointer;
+    transition: background .18s;
+  }
+  .row:hover { background: rgba(255,255,255,.06); }
+  .row.active { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 24%, transparent), rgba(77,208,225,.08)); }
+  .row .idx { font-size: 12px; color: var(--text-dim); text-align: center; }
+  .row.active .idx { color: var(--accent-2); }
+  .row .info { min-width: 0; }
+  .row .info .t { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .info .a { font-size: 11.5px; color: var(--text-dim); margin-top: 2px; }
+  .row .dur { font-size: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+  .row .fav { font-size: 13px; opacity: 0; transition: opacity .15s; background: none; border: none; cursor: pointer; }
+  .row:hover .fav { opacity: .8; }
+  .row .fav.on { opacity: 1; color: #ff7eb6; }
+  .drop-hint {
+    margin: 8px 14px; padding: 14px; text-align: center;
+    border: 1.5px dashed rgba(255,255,255,.18); border-radius: 14px;
+    color: var(--text-dim); font-size: 12px; line-height: 1.7;
+  }
+
+  /* ============ 底部控制栏 ============ */
+  .controls {
+    border-top: 1px solid var(--panel-border);
+    background: rgba(255,255,255,.03);
+    display: grid; grid-template-columns: 1fr auto 1fr;
+    align-items: center; gap: 16px; padding: 10px 22px 6px;
+  }
+  .ctrl-left { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-dim); }
+  .ctrl-left .time { font-variant-numeric: tabular-nums; }
+
+  .ctrl-center { display: flex; align-items: center; gap: 13px; }
+  .icon-btn {
+    width: 36px; height: 36px; border-radius: 50%;
+    border: none; background: transparent; color: var(--text-dim);
+    font-size: 15px; cursor: pointer; transition: all .18s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .icon-btn:hover { color: var(--text); background: rgba(255,255,255,.08); transform: translateY(-1px); }
+  .icon-btn.on { color: var(--accent-2); }
+  .play-btn {
+    width: 50px; height: 50px; border-radius: 50%;
+    border: none; cursor: pointer;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #fff; font-size: 19px;
+    box-shadow: 0 8px 26px var(--accent-glow);
+    transition: transform .15s, box-shadow .2s;
+  }
+  .play-btn:hover { transform: scale(1.06); }
+  .play-btn:active { transform: scale(.96); }
+
+  .ctrl-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+  .slider {
+    -webkit-appearance: none; appearance: none;
+    height: 5px; border-radius: 4px; outline: none; cursor: pointer;
+    background: linear-gradient(to right, var(--accent) var(--pct, 70%), rgba(255,255,255,.14) var(--pct, 70%));
+  }
+  .vol-slider { width: 100px; }
+  .slider::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%;
+    background: #fff; box-shadow: 0 0 8px var(--accent-glow); cursor: pointer;
+  }
+
+  .controls-extend {
+    display: flex; align-items: center; gap: 12px;
+    padding: 2px 22px 12px;
+  }
+  .progress-wrap { flex: 1; display: flex; align-items: center; gap: 12px; }
+  .progress {
+    flex: 1; height: 6px; border-radius: 4px; cursor: pointer;
+    background: rgba(255,255,255,.12); position: relative;
+  }
+  .progress .fill {
+    position: absolute; inset: 0 auto 0 0; width: 0%;
+    border-radius: 4px;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    box-shadow: 0 0 10px var(--accent-glow);
+  }
+  .progress .knob {
+    position: absolute; top: 50%; left: 0%;
+    width: 13px; height: 13px; border-radius: 50%; background: #fff;
+    transform: translate(-50%, -50%); opacity: 0; transition: opacity .15s;
+    box-shadow: 0 0 10px var(--accent-glow);
+  }
+  .progress:hover .knob { opacity: 1; }
+  .progress .tip {
+    position: absolute; bottom: 14px; transform: translateX(-50%);
+    background: rgba(30,32,56,.95); border: 1px solid var(--panel-border);
+    padding: 3px 9px; border-radius: 8px; font-size: 11px;
+    opacity: 0; pointer-events: none; transition: opacity .15s; white-space: nowrap;
+  }
+  .progress:hover .tip { opacity: 1; }
+  .progress-wrap .time { font-size: 11.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; width: 42px; }
+
+  /* ============ EQ 抽屉 ============ */
+  .eq-drawer {
+    position: absolute; right: 16px; bottom: 132px; z-index: 20;
+    background: rgba(26,28,50,.96); border: 1px solid var(--panel-border);
+    border-radius: 16px; padding: 18px 20px 14px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    display: none; gap: 16px; align-items: flex-end;
+  }
+  .eq-drawer.open { display: flex; animation: pop .25s cubic-bezier(.2,.9,.3,1.3); }
+  @keyframes pop { from { opacity: 0; transform: translateY(12px) scale(.95); } }
+  .eq-band { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .eq-band input { writing-mode: vertical-lr; direction: rtl; width: 5px; height: 90px; }
+  .eq-band label { font-size: 10.5px; color: var(--text-dim); }
+  .eq-foot { display: flex; gap: 8px; align-items: center; margin-left: 6px; }
+  .eq-preset {
+    display: block; width: 100%; margin-bottom: 10px;
+    background: rgba(255,255,255,.06); color: var(--text);
+    border: 1px solid var(--panel-border); border-radius: 8px;
+    padding: 5px 8px; font-size: 12px; cursor: pointer; outline: none;
+  }
+
+  /* 快捷键弹窗 */
+  .modal-mask {
+    position: absolute; inset: 0; z-index: 30;
+    background: rgba(10,10,20,.55); backdrop-filter: blur(4px);
+    display: none; align-items: center; justify-content: center;
+  }
+  .modal-mask.open { display: flex; }
+  .modal {
+    width: 380px; background: rgba(26,28,50,.98);
+    border: 1px solid var(--panel-border); border-radius: 16px;
+    padding: 22px 26px; box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    animation: pop .25s cubic-bezier(.2,.9,.3,1.3);
+  }
+  .modal h3 { font-size: 15px; margin-bottom: 14px; }
+  .kbd-row { display: flex; justify-content: space-between; padding: 7px 0; font-size: 13px; color: var(--text-dim); border-bottom: 1px dashed rgba(255,255,255,.07); }
+  .kbd-row:last-child { border-bottom: none; }
+  kbd {
+    background: rgba(255,255,255,.09); border: 1px solid var(--panel-border);
+    border-radius: 6px; padding: 2px 8px; font-size: 12px; font-family: inherit; color: var(--text);
+  }
+
+  .toast {
+    position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: rgba(30,32,56,.95); border: 1px solid var(--panel-border);
+    color: var(--text); font-size: 13px; padding: 10px 18px; border-radius: 12px;
+    opacity: 0; pointer-events: none; transition: all .3s; z-index: 99;
+    box-shadow: 0 10px 30px rgba(0,0,0,.4);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .block-banner {
+    position: fixed; top: 24px; left: 50%; transform: translateX(-50%);
+    width: min(520px, 90vw); z-index: 100;
+    background: rgba(60,32,20,.96); border: 1px solid rgba(255,150,90,.4);
+    border-radius: 14px; padding: 16px 18px;
+    display: none; align-items: center; gap: 14px;
+    font-size: 13.5px; box-shadow: 0 16px 50px rgba(0,0,0,.5);
+    line-height: 1.6;
+  }
+  .block-banner.show { display: flex; animation: pop .25s cubic-bezier(.2,.9,.3,1.3); }
+
+  @media (max-width: 980px) { .main { grid-template-columns: 1.3fr 1fr; } .sidebar { display: none; } }
+  @media (max-width: 760px) { .main { grid-template-columns: 1fr; } .right-panel { display: none; } }
+  /* 菜单栏与日志抽屉 */
+  .menubar {
+    display: flex; align-items: center; gap: 4px;
+    padding: 0 14px; height: 30px; font-size: 12px;
+    background: rgba(255,255,255,.025); border-bottom: 1px solid var(--panel-border);
+    -webkit-app-region: drag;
+  }
+  .menubar button {
+    -webkit-app-region: no-drag;
+    border: none; background: transparent; color: var(--text-dim);
+    padding: 5px 10px; border-radius: 7px; cursor: pointer; font-size: 12px;
+  }
+  .menubar button:hover { background: rgba(255,255,255,.08); color: var(--text); }
+  .menubar .status {
+    margin-left: auto; font-size: 11px; color: var(--accent-2);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .menubar .status::before {
+    content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-2);
+    box-shadow: 0 0 8px var(--accent-2);
+  }
+  .app { grid-template-rows: 44px 30px 1fr 118px; }
+  .app.mini { grid-template-rows: 44px 30px 52px; }
+  .app.mini .main, .app.mini .controls-extend { display: none; }
+  .app.mini .menubar { display: none; }
+  .app.mini .controls { grid-template-columns: auto 1fr auto; padding: 0 16px; border-top: none; background: transparent; }
+  .app.mini .controls .ctrl-left { display: none; }
+  .row .del {
+    opacity: 0; background: none; border: none; color: var(--text-dim);
+    cursor: pointer; font-size: 11px; transition: opacity .15s;
+  }
+  .row:hover .del { opacity: .8; }
+  .row .del:hover { color: #ff7b7b; }
+  .log-drawer {
+    position: absolute; right: 16px; bottom: 132px; z-index: 20;
+    width: 460px; max-width: 90vw;
+    background: rgba(18,20,36,.97); border: 1px solid var(--panel-border);
+    border-radius: 14px; padding: 12px 14px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.55);
+    display: none;
+  }
+  .log-drawer.open { display: block; animation: pop .25s cubic-bezier(.2,.9,.3,1.3); }
+  .log-drawer .hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12.5px; }
+  #logBody {
+    height: 180px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+    font-family: Consolas, "Courier New", monospace; font-size: 11px;
+    color: #b9c2e6; line-height: 1.6; background: rgba(0,0,0,.25);
+    border-radius: 8px; padding: 8px 10px;
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- 标题栏（自绘窗口按钮） -->
+  <div class="titlebar">
+    <div class="traffic"><span class="r" title="关闭"></span><span class="y" title="最小化"></span><span class="g" title="最大化"></span></div>
+    <div class="title">NEBULA PLAYER</div>
+    <div class="win-actions">
+      <button class="tbtn" id="btnMini" title="迷你模式">─</button>
+      <button class="tbtn" id="btnHelp" title="快捷键">?</button>
+    </div>
+  </div>
+
+  <!-- 菜单栏 -->
+  <div class="menubar">
+    <button id="menuOpen">文件(F) · 打开</button>
+    <button id="menuStop">播放(P) · 停止</button>
+    <button id="menuNext">下一首</button>
+    <button id="btnLog">调试(D) · 日志</button>
+    <button id="menuHelp">帮助(H)</button>
+    <span class="status">状态：<b id="statusState">空闲</b></span>
+  </div>
+
+  <!-- 中部三栏 -->
+  <div class="main">
+    <div class="sidebar">
+      <div class="nav-item active" data-nav="library"><span class="ic">🎵</span>音乐库</div>
+      <div class="nav-item" data-nav="fav"><span class="ic">💗</span>我喜欢的</div>
+      <div class="nav-item" data-nav="local"><span class="ic">📁</span>本地文件</div>
+      <div class="side-label">主题色</div>
+      <div class="side-theme" id="themeRow">
+        <div class="swatch on" data-c1="#7c6cff" data-c2="#4dd0e1" style="background:linear-gradient(135deg,#7c6cff,#4dd0e1)"></div>
+        <div class="swatch" data-c1="#ff6b9d" data-c2="#ffa36b" style="background:linear-gradient(135deg,#ff6b9d,#ffa36b)"></div>
+        <div class="swatch" data-c1="#2dd4a8" data-c2="#4dd0e1" style="background:linear-gradient(135deg,#2dd4a8,#4dd0e1)"></div>
+        <div class="swatch" data-c1="#f5b942" data-c2="#ff7849" style="background:linear-gradient(135deg,#f5b942,#ff7849)"></div>
+      </div>
+      <div class="side-foot">
+        空格 播放/暂停<br>Ctrl+O 打开文件<br>← → 快进快退<br>N / P 切曲
+      </div>
+    </div>
+
+    <div class="now-playing">
+      <div class="cover" id="cover"><div class="vinyl"></div></div>
+      <div class="track-meta">
+        <div class="name" id="trackName">星空下的旋律</div>
+        <div class="artist" id="trackArtist">Nebula 合成音源</div>
+        <div class="badges">
+          <span class="badge" id="badgeMode">内置演示曲目</span>
+          <span class="badge" id="badgeFmt">WEB AUDIO</span>
+        </div>
+        <div class="meta-actions">
+          <button class="act-btn" id="btnOpen">📂 打开文件</button>
+          <button class="act-btn" id="btnFav">♡ 喜欢</button>
+          <button class="act-btn" id="btnEq">🎚 均衡器</button>
+        </div>
+      </div>
+      <canvas class="viz" id="viz" width="680" height="132"></canvas>
+    </div>
+
+    <div class="right-panel">
+      <div class="rp-tabs">
+        <button class="rp-tab active" data-tab="queue">播放队列</button>
+        <button class="rp-tab" data-tab="lyrics">歌词</button>
+        <span id="plCount" style="margin-left:auto; align-self:center; font-size:11px; color:var(--text-dim); padding-right:6px">共 4 首</span>
+      </div>
+      <div class="rp-body" id="tabQueue">
+        <div class="pl-toolbar">
+          <div class="search">🔎<input id="searchBox" placeholder="搜索歌曲 / 歌手…"></div>
+          <button class="btn-ghost" id="btnImport">＋ 导入</button>
+          <button class="btn-ghost" id="btnClear">清空</button>
+        </div>
+        <div class="playlist" id="playlist"></div>
+        <div class="drop-hint">支持拖拽音频文件到窗口<br>MP3 / WAV / OGG / FLAC / M4A</div>
+        <input type="file" id="fileInput" accept="audio/*" multiple hidden>
+      </div>
+      <div class="rp-body" id="tabLyrics" style="display:none">
+        <div class="lyrics" id="lyrics"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部控制区 -->
+  <div class="controls">
+    <div class="ctrl-left">
+      <button class="icon-btn" id="btnShuffle" title="随机播放">🔀</button>
+      <span class="time" id="timeTotal">0:00</span>
+    </div>
+    <div class="ctrl-center">
+      <button class="icon-btn" id="btnPrev" title="上一首">⏮</button>
+      <button class="play-btn" id="btnPlay" title="播放">▶</button>
+      <button class="icon-btn" id="btnPause" title="暂停">⏸</button>
+      <button class="icon-btn" id="btnStop" title="停止">⏹</button>
+      <button class="icon-btn" id="btnNext" title="下一首">⏭</button>
+      <button class="icon-btn" id="btnRepeat" title="循环模式">🔁</button>
+    </div>
+    <div class="ctrl-right">
+      <button class="icon-btn" id="btnMute" title="静音/恢复" style="width:30px">🔊</button>
+      <input class="slider vol-slider" type="range" id="vol" min="0" max="100" value="70">
+    </div>
+  </div>
+  <div class="controls-extend">
+    <div class="progress-wrap">
+      <span class="time" id="timeCur">0:00</span>
+      <div class="progress" id="progress">
+        <div class="fill" id="fill"></div>
+        <div class="knob" id="knob"></div>
+        <div class="tip" id="tip">0:00</div>
+      </div>
+      <span class="time" id="timeEnd">0:00</span>
+    </div>
+  </div>
+
+  <!-- EQ 抽屉 -->
+  <div class="eq-drawer" id="eqDrawer">
+    <div style="width:100%">
+      <select class="eq-preset" id="eqPreset">
+        <option value="flat">预设：原声</option>
+        <option value="pop">预设：流行</option>
+        <option value="rock">预设：摇滚</option>
+        <option value="bass">预设：重低音</option>
+        <option value="vocal">预设：人声</option>
+      </select>
+      <div style="display:flex; gap:14px; align-items:flex-end" id="eqBands"></div>
+    </div>
+  </div>
+
+  <!-- 日志抽屉 -->
+  <div class="log-drawer" id="logDrawer">
+    <div class="hd">
+      <span>📋 运行日志（时间 级别 事件 详情）</span>
+      <button class="btn-ghost" onclick="document.getElementById('logDrawer').classList.remove('open')">关闭</button>
+    </div>
+    <div id="logBody"></div>
+  </div>
+
+  <!-- 快捷键弹窗 -->
+  <div class="modal-mask" id="helpMask">
+    <div class="modal">
+      <h3>⌨️ 键盘快捷键</h3>
+      <div class="kbd-row"><span>播放 / 暂停</span><kbd>Space</kbd></div>
+      <div class="kbd-row"><span>打开文件</span><kbd>Ctrl + O</kbd></div>
+      <div class="kbd-row"><span>快进 / 快退 5 秒</span><span><kbd>→</kbd> <kbd>←</kbd></span></div>
+      <div class="kbd-row"><span>音量 + / −</span><span><kbd>↑</kbd> <kbd>↓</kbd></span></div>
+      <div class="kbd-row"><span>下一首 / 上一首</span><span><kbd>N</kbd> <kbd>P</kbd></span></div>
+      <div class="kbd-row"><span>随机播放 / 循环</span><span><kbd>S</kbd> <kbd>R</kbd></span></div>
+      <div class="kbd-row"><span>迷你模式 / 搜索队列</span><span><kbd>M</kbd> <kbd>/</kbd></span></div>
+      <div style="text-align:right; margin-top:14px">
+        <button class="btn-ghost" id="helpClose">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="block-banner" id="blockBanner">
+  <div style="font-size:26px">🔇</div>
+  <div style="flex:1; text-align:left">
+    <b>当前预览环境拦截了音频输出</b><br>
+    <span style="font-size:12px; color:#9aa0c0">这是预览容器（iframe）的自动播放限制，并非播放器故障。<br>桌面版程序或浏览器直接打开本文件即可正常出声。</span>
+  </div>
+  <button class="btn-ghost" onclick="document.getElementById('blockBanner').classList.remove('show')">知道了</button>
+</div>
+
+<!-- MVC 分层模块：Model → View → Controller -->
+<script src="src/model/player-state.js"></script>
+<script src="src/model/logger.js"></script>
+<script src="src/model/playlist.js"></script>
+<script src="src/model/demo-songs.js"></script>
+<script src="src/model/audio-engine.js"></script>
+<script src="src/view/view.js"></script>
+<script src="src/controller/controller.js"></script>
+</body>
+</html>
