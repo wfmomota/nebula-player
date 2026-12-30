@@ -2,6 +2,8 @@
 
 > 桌面音频播放器课程实验项目 —— Electron + Web Audio API，MVC 分层架构，含自动化测试与免安装打包。
 
+**仓库地址**：https://github.com/wfmomota/nebula-player ｜ 版本标签 `v1.0.0`
+
 ![主界面](docs/screenshot-main.png)
 
 ## 功能特性
